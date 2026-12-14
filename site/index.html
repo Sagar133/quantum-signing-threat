@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Exposed: the quantum threat hiding in every signed transaction</title>
+  <meta name="description" content="Every Ethereum transaction publishes its sender's public key. See yours, and what to do about it before quantum computers can use it.">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔓</text></svg>">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo">🔓</span>
+    <div>
+      <div class="title">Exposed</div>
+      <div class="sub">quantum signing threats on Ethereum</div>
+    </div>
+  </div>
+  <div class="wallet">
+    <select id="network" title="Network"></select>
+    <button id="connect" class="btn">Connect wallet</button>
+    <div id="wallet-menu" class="menu hidden"></div>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="threat" class="active">1 · The threat</button>
+  <button role="tab" data-tab="remedies">2 · Remedies</button>
+  <button role="tab" data-tab="send">3 · Send a transaction</button>
+</nav>
+
+<main>
+<!-- ============================================================ TAB 1 -->
+<section id="tab-threat" class="tab active">
+  <div class="hero">
+    <h1>Your address hides your public key.<br><span class="red">Your first signature gives it away.</span></h1>
+    <p>An Ethereum address is only a hash of a public key. Hashes are thought to hold up against
+      quantum computers. Elliptic-curve keys are not: Shor's algorithm turns a secp256k1 public key back
+      into its private key. Every transaction carries a signature <code>(r, s, v)</code>, and anyone can
+      recover the signer's full public key from it. After an account signs once, the key is public for good.</p>
+  </div>
+
+  <div class="card">
+    <div class="pipe-controls">
+      <span class="dim">Show an account</span>
+      <button class="seg active" data-pipe="hidden">before it ever signs</button>
+      <button class="seg" data-pipe="exposed">after its first transaction</button>
+    </div>
+    <div class="pipeline" id="pipeline" data-state="hidden">
+      <div class="node" id="node-priv">
+        <div class="node-label">Private key <i>d</i></div>
+        <div class="node-val">256-bit secret</div>
+        <div class="node-state">secret</div>
+      </div>
+      <div class="edge" id="edge-ecc">
+        <div class="edge-op">d · G on secp256k1</div>
+        <div class="edge-cl">classical: one-way</div>
+        <div class="edge-q">quantum: <b>Shor reverses it</b></div>
+      </div>
+      <div class="node" id="node-pub">
+        <div class="node-label">Public key (x, y)</div>
+        <div class="node-val">64 bytes</div>
+        <div class="node-state"></div>
+      </div>
+      <div class="edge" id="edge-hash">
+        <div class="edge-op">keccak256, last 20 bytes</div>
+        <div class="edge-cl">classical: one-way</div>
+        <div class="edge-q">quantum: Grover, still ≈2<sup>80</sup>+</div>
+      </div>
+      <div class="node public" id="node-addr">
+        <div class="node-label">Address</div>
+        <div class="node-val">20 bytes</div>
+        <div class="node-state">public</div>
+      </div>
+    </div>
+    <p class="pipe-caption" id="pipe-caption"></p>
+  </div>
+
+  <div class="card">
+    <h2>Inspect any account or transaction</h2>
+    <p class="dim">Paste a transaction hash or an address. Everything is read from public RPCs in your browser.</p>
+    <div class="row">
+      <input id="inspect-input" placeholder="0x… transaction hash or address" spellcheck="false">
+      <button id="inspect-btn" class="btn">Inspect</button>
+    </div>
+    <div class="row small-gap">
+      <button id="inspect-random" class="btn ghost">Random transaction from the latest block</button>
+      <button id="inspect-me" class="btn ghost">My connected wallet</button>
+    </div>
+    <div id="inspect-status" class="status"></div>
+    <div id="inspect-out"></div>
+  </div>
+
+  <div class="card">
+    <h2>How much is exposed right now?</h2>
+    <p class="dim">Every sender in a block has just published their public key. Scan the latest block and add up what those accounts hold.</p>
+    <button id="scan-btn" class="btn ghost">Scan the latest block</button>
+    <div id="scan-out"></div>
+  </div>
+
+  <div class="card faq">
+    <h2>Common questions</h2>
+    <details><summary>I only signed a message or a permit, never a transaction. Am I safe?</summary>
+      <p>No. Any ECDSA signature reveals the public key the same way: <code>personal_sign</code> logins,
+        EIP-712 permits, Permit2, EIP-7702 authorizations. If the signature is published anywhere, the key is public.
+        Tab 3 lets you sign a message and watch the key come back out.</p></details>
+    <details><summary>Doesn't the hash in my address protect me?</summary>
+      <p>Only while nobody has seen a signature. A fresh, never-used address reveals nothing but
+        <code>keccak256(pubkey)</code>, and Grover's algorithm gives only a square-root speed-up against hashes.
+        The hash stops protecting you the moment you sign.</p></details>
+    <details><summary>When will this matter?</summary>
+      <p>Nobody knows. No quantum computer today comes anywhere near breaking a 256-bit elliptic curve.
+        The risk is that keys published today stay published: when a capable machine arrives, every
+        exposed account with funds in it can be drained at once, and migrating after the fact is a race.</p></details>
+    <details><summary>Is my smart contract wallet affected?</summary>
+      <p>The contract itself has no private key. Its <em>owners</em> usually do: a Safe owned by EOAs is only as
+        safe as those EOAs' ECDSA keys. And with EIP-7702, an EOA that delegates to code still keeps its
+        original key, which can sign new delegations.</p></details>
+  </div>
+</section>
+
+<!-- ============================================================ TAB 2 -->
+<section id="tab-remedies" class="tab">
+  <div class="hero">
+    <h1>Remedies, in layers</h1>
+    <p>Nothing on this page replaces a protocol-level fix. What it does is take the elliptic-curve key
+      out of the path that controls your money, one layer at a time, starting with something you can deploy today.</p>
+  </div>
+
+  <div class="layer l1">
+    <div class="layer-tag">Level 1 · deployable today</div>
+    <h2>A random password and a custom account abstraction</h2>
+    <p>Put funds in a smart account that is <b>owned by a random password, not by an ECDSA key</b>.
+      The account stores only the hash of a one-time secret derived from that password. To act, you reveal
+      the secret. A hash preimage is exactly the kind of secret quantum computers are bad at finding:
+      Grover's algorithm needs about 2<sup>128</sup> steps for a 256-bit secret.</p>
+
+    <div class="flow">
+      <div class="fstep"><div class="fnum">0</div><b>Generate</b><span>a random 256-bit master password <code>P</code>, offline. Never put it on chain.</span></div>
+      <div class="fstep"><div class="fnum">1</div><b>Derive</b><span>one-time secrets <code>s<sub>i</sub> = keccak256(P ‖ i)</code>. The account stores <code>c = keccak256(s<sub>nonce</sub>)</code>.</span></div>
+      <div class="fstep"><div class="fnum">2</div><b>Commit</b><span>post <code>keccak256(account, chain, nonce, s, target, value, data, c<sub>next</sub>)</code>. It reveals nothing.</span></div>
+      <div class="fstep"><div class="fnum">3</div><b>Reveal</b><span>≥ 1 block later, send <code>s</code> and the call. The account checks the password and the commitment, runs the call, and rotates to <code>c<sub>next</sub></code>.</span></div>
+    </div>
+
+    <div class="grid2">
+      <div>
+        <h3>Why a front-runner can't steal it</h3>
+        <p>The reveal puts <code>s</code> in the public mempool. An attacker who copies it would need their
+          own intent sealed at least one block <em>before</em> they learned the secret. By the time theirs is
+          old enough, the honest reveal has already executed and <code>s</code> is spent. The test
+          <code>test_frontRunner_cannotRedirect</code> plays this attack out.</p>
+      </div>
+      <div>
+        <h3>What it does not fix</h3>
+        <ul>
+          <li>Gas still comes from an ordinary EOA, whose key gets exposed. Keep only gas money there, use a
+            fresh one, or use a relayer or ERC-4337 bundler.</li>
+          <li>If the honest reveal is held back for a whole block, the attacker gets a window. Send reveals through a
+            private relay with a fee that lands in the next block.</li>
+          <li>Lose <code>P</code> and the funds are gone: there is no recovery path. This is a teaching contract, not audited.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card inner">
+      <h3>Try it: password → commitment</h3>
+      <p class="dim">Runs only in your browser. Nothing is sent anywhere.</p>
+      <div class="row">
+        <input id="pw-input" placeholder="master password (32 bytes hex), or generate one" spellcheck="false">
+        <button id="pw-gen" class="btn ghost">Generate random</button>
+      </div>
+      <div id="pw-out" class="kv"></div>
+    </div>
+
+    <div class="card inner">
+      <h3>Try it live: deploy a HashLockAccount</h3>
+      <p class="dim">Uses the wallet from the header for gas only. Run it on Sepolia. The wallet that sends
+        these transactions gets its key exposed; the account's funds do not depend on it.</p>
+      <div id="hl-steps" class="hl-steps">
+        <div class="hl-step" data-step="deploy">
+          <div class="hl-head"><span class="fnum">A</span> Deploy, owned by the password above</div>
+          <div class="row"><input id="hl-addr" placeholder="…or paste an existing HashLockAccount address" spellcheck="false">
+            <button id="hl-deploy" class="btn">Deploy</button><button id="hl-load" class="btn ghost">Load</button></div>
+        </div>
+        <div class="hl-step" data-step="fund">
+          <div class="hl-head"><span class="fnum">B</span> Fund it</div>
+          <div class="row"><input id="hl-fund-amt" value="0.001"><button id="hl-fund" class="btn">Send ETH to the account</button></div>
+        </div>
+        <div class="hl-step" data-step="act">
+          <div class="hl-head"><span class="fnum">C</span> Spend from it with the password</div>
+          <div class="row"><input id="hl-to" placeholder="recipient address" spellcheck="false"><input id="hl-amt" value="0.0001" class="narrow"></div>
+          <div class="row"><button id="hl-commit" class="btn">1 · Commit (sealed)</button><button id="hl-reveal" class="btn">2 · Reveal and execute</button></div>
+        </div>
+      </div>
+      <div id="hl-state" class="kv"></div>
+      <div id="hl-status" class="status"></div>
+    </div>
+  </div>
+
+  <div class="layer l2">
+    <div class="layer-tag">Level 1b · free, today</div>
+    <h2>Key hygiene</h2>
+    <ul>
+      <li><b>Keep savings at an address that has never signed anything.</b> Receiving funds doesn't expose a key;
+        only signing does. Check any address in tab 1.</li>
+      <li><b>Treat every signing address as a hot wallet.</b> Move funds you don't need to spend into a fresh
+        receive-only address (or the Level 1 account) once.</li>
+      <li><b>Off-chain signatures count.</b> Avoid signing in-browser logins and permits with the address that holds your savings.</li>
+      <li><b>Don't count on EIP-7702.</b> Delegating your EOA to smart-account code does not retire its ECDSA key.</li>
+    </ul>
+  </div>
+
+  <div class="layer l3">
+    <div class="layer-tag">Level 2 · smart accounts with post-quantum signatures</div>
+    <h2>Replace ECDSA inside the account</h2>
+    <p>The password account above is a one-time-secret scheme. The general form verifies a post-quantum
+      signature in the account's validation logic, for example through ERC-4337 <code>validateUserOp</code>:</p>
+    <table class="cmp">
+      <thead><tr><th>Scheme</th><th>Family</th><th>Signature size</th><th>On-chain notes</th></tr></thead>
+      <tbody>
+        <tr><td>Lamport / Winternitz (WOTS+)</td><td>hash-based, one-time</td><td>~1–8 KB</td><td>Only keccak needed, so verification is cheap; calldata is the main cost. Each key signs once, so the account rotates keys.</td></tr>
+        <tr><td>SLH-DSA (SPHINCS+, FIPS 205)</td><td>hash-based, stateless</td><td>~8–50 KB</td><td>Most conservative assumptions; large and expensive to verify in the EVM.</td></tr>
+        <tr><td>ML-DSA (Dilithium, FIPS 204)</td><td>lattice</td><td>~2.4–4.6 KB</td><td>Practical size; EVM verification is costly without a precompile.</td></tr>
+        <tr><td>FN-DSA (Falcon)</td><td>lattice</td><td>~0.7–1.3 KB</td><td>Smallest signatures; precompiles for it have been proposed for Ethereum.</td></tr>
+      </tbody>
+    </table>
+    <p class="dim">A hybrid account that requires <em>both</em> ECDSA and a PQ signature keeps today's tooling and
+      stays safe if either scheme breaks.</p>
+  </div>
+
+  <div class="layer l4">
+    <div class="layer-tag">Level 3 · protocol</div>
+    <h2>What the chain itself has to do</h2>
+    <ul>
+      <li><b>Post-quantum signatures as a first-class account type</b>, via account abstraction and verification precompiles.</li>
+      <li><b>An emergency plan.</b> Ethereum researchers have sketched a hard fork for a "quantum emergency":
+        disable ECDSA spending from EOAs and let owners migrate by proving, with a STARK, that they know the seed
+        their key was derived from. That proof stays safe even when the public key is not.</li>
+      <li><b>Standards are ready:</b> NIST published ML-KEM, ML-DSA and SLH-DSA (FIPS 203–205) in 2024. Bitcoin has an
+        analogous proposal for quantum-resistant outputs (BIP-360).</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============================================================ TAB 3 -->
+<section id="tab-send" class="tab">
+  <div class="hero">
+    <h1>Sign something. Watch your key come out.</h1>
+    <p>Send any kind of transaction, or just sign a message. As soon as it is signed, this page recovers your
+      public key from the signature, exactly as anyone on the internet can. <b>Use a testnet such as Sepolia.</b></p>
+  </div>
+
+  <div class="card">
+    <div id="send-wallet" class="note"></div>
+    <div class="kinds" id="kinds">
+      <button class="seg active" data-kind="eth">Send ETH</button>
+      <button class="seg" data-kind="erc20">Send ERC-20</button>
+      <button class="seg" data-kind="approve">Approve ERC-20</button>
+      <button class="seg" data-kind="call">Contract call</button>
+      <button class="seg" data-kind="message">Sign message</button>
+      <button class="seg" data-kind="typed">Sign typed data</button>
+    </div>
+
+    <form id="send-form" class="form" autocomplete="off">
+      <label data-for="eth erc20 approve call">To / spender / contract
+        <input name="to" placeholder="0x…" spellcheck="false"></label>
+      <label data-for="erc20 approve">Token contract
+        <input name="token" placeholder="0x… ERC-20 address" spellcheck="false"></label>
+      <label data-for="eth erc20 approve call">Amount <span class="dim" id="amt-unit">(ETH)</span>
+        <input name="amount" value="0"></label>
+      <label data-for="call">Calldata (hex)
+        <input name="data" value="0x" spellcheck="false"></label>
+      <label data-for="message">Message
+        <textarea name="message" rows="3">I am signing this to see my public key leak.</textarea></label>
+      <div data-for="typed" class="dim small">Signs an EIP-712 <code>Permit</code>-style message for a demo token on the current chain.
+        Nothing is submitted, but the signature alone exposes the key.</div>
+      <div class="row"><button type="submit" class="btn" id="send-btn">Send</button></div>
+    </form>
+    <div id="send-status" class="status"></div>
+    <div id="send-out"></div>
+  </div>
+</section>
+</main>
+
+<footer>
+  Open source · contracts and tests in <code>src/</code> and <code>test/</code> · nothing here asks for or stores keys
+</footer>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
